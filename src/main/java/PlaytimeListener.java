@@ -6,8 +6,9 @@ import java.util.stream.Collectors;
 public class PlaytimeListener extends PluginListener {
     private static final Logger log = Logger.getLogger("Minecraft");
 
-    public boolean onCommand(Player player, java.lang.String[] split) {
-        if (split[0].equalsIgnoreCase("/playtime") && player.canUseCommand("/playtime")) {
+    public boolean onCommand(Player player, String[] split) {
+        if ((split[0].equalsIgnoreCase("/playtime") || split[0].equalsIgnoreCase("/pt"))
+                && player.canUseCommand("/playtime")) {
             String subject;
             if (split.length < 2) {
                 subject = player.getName();
@@ -16,7 +17,7 @@ public class PlaytimeListener extends PluginListener {
             }
 
             if (Playtime.loadedPlaytimes.containsKey(subject)) {
-                if (subject.equals(player.getName())) {
+                if (subject.equals(player.getName()) || etc.getServer().getPlayer(subject).isConnected()) {
                     try {
                         updatePlaytime(subject);
                     } catch (IOException e) {
@@ -25,17 +26,27 @@ public class PlaytimeListener extends PluginListener {
                 }
                 long playtimeRaw = Long.parseLong(Playtime.loadedPlaytimes.getProperty(subject));
                 String playtime = formatPlaytime(playtimeRaw);
-                player.sendMessage("§3" + subject + "'s playtime: " + playtime);
+                player.sendMessage("§9" + subject + "'s playtime:§3 " + playtime);
             } else {
                 player.sendMessage("§cFailed to retrieve " + subject + "§c's playtime!");
             }
             return true;
         }
-        if (split[0].equalsIgnoreCase("/playtimetop") && player.canUseCommand("/playtimetop")) {
+        if ((split[0].equalsIgnoreCase("/playtimetop") || split[0].equalsIgnoreCase("/ptt"))
+                && player.canUseCommand("/playtimetop")) {
             Map<Long, String> map = topPlaytimes(Playtime.loadedPlaytimes).descendingMap();
             player.sendMessage("§6===== Top Playtimes: =====");
             int rank = 1;
             for (Map.Entry<Long, String> entry : map.entrySet()) {
+                if (etc.getServer().getPlayer(entry.getValue()) != null) {
+                    if (etc.getServer().getPlayer(entry.getValue()).isConnected()) {
+                        try {
+                            updatePlaytime(entry.getValue());
+                        } catch (IOException e) {
+                            throw new RuntimeException(e);
+                        }
+                    }
+                }
                 player.sendMessage(rank + ": §9" + entry.getValue() + ":§3 " + formatPlaytime(entry.getKey()));
                 if (rank >= 10) {
                     break;
@@ -45,6 +56,37 @@ public class PlaytimeListener extends PluginListener {
             return true;
         }
         return false;
+    }
+
+    public boolean onConsoleCommand(String[] split) {
+        if (split[0].equalsIgnoreCase("playtime") || split[0].equalsIgnoreCase("pt")) {
+            String subject;
+            if (split.length < 2) {
+                log.info("A player must be specified if command is run from console!");
+                return true;
+            } else {
+                subject = split[1];
+            }
+            if (etc.getServer().getPlayer(subject) == null) {
+                log.info("Invalid Player!");
+                return true;
+            }
+            if (Playtime.loadedPlaytimes.containsKey(subject)) {
+                if (etc.getServer().getPlayer(subject).isConnected()) {
+                    try {
+                        updatePlaytime(subject);
+                    } catch (IOException e) {
+                        throw new RuntimeException(e);
+                    }
+                }
+                long playtimeRaw = Long.parseLong(Playtime.loadedPlaytimes.getProperty(subject));
+                String playtime = formatPlaytime(playtimeRaw);
+                log.info(subject + "'s playtime: " + playtime);
+            } else {
+                log.info("Failed to retrieve " + subject + "'s playtime!");
+            }
+        }
+        return true;
     }
 
     private TreeMap<Long, String> topPlaytimes(Properties loadedPlaytimes) {
@@ -69,11 +111,10 @@ public class PlaytimeListener extends PluginListener {
     }
 
     private String formatPlaytime(Long raw) {
-        long seconds = (raw / 1000) % 60;
         long minutes = (raw / (1000 * 60)) % 60;
         long hours = (raw / (1000 * 60 * 60));
 
-        return String.format("%02dh, %02dm, %02ds", hours, minutes, seconds);
+        return String.format("%02dh %02dm", hours, minutes);
     }
 
     private void savePlaytimes(Properties loadedPlayers) throws IOException {
